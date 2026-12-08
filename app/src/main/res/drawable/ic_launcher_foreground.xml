@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- An upward blade/chevron inside a cut-corner frame: the Ascend mark -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- frame -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#3FD8FF"
+        android:strokeWidth="2.5"
+        android:pathData="M40,30 L68,30 L78,40 L78,78 L40,78 L30,68 L30,40 Z" />
+    <!-- lower chevron -->
+    <path
+        android:fillColor="#1C8FB8"
+        android:pathData="M39,66 L54,53 L69,66 L69,72 L54,59 L39,72 Z" />
+    <!-- upper chevron -->
+    <path
+        android:fillColor="#3FD8FF"
+        android:pathData="M39,52 L54,38 L69,52 L69,58 L54,45 L39,58 Z" />
+    <!-- spark -->
+    <path
+        android:fillColor="#FFD166"
+        android:pathData="M54,30 L56,35 L54,37 L52,35 Z" />
+</vector>

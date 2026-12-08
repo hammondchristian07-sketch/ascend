@@ -1,0 +1,9 @@
+<resources>
+    <color name="ink">#FF060A13</color>
+    <color name="launcher_bg">#FF060A13</color>
+    <style name="Theme.Ascend" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/ink</item>
+        <item name="android:statusBarColor">@color/ink</item>
+        <item name="android:navigationBarColor">@color/ink</item>
+    </style>
+</resources>
