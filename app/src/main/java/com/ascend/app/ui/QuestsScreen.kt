@@ -43,6 +43,7 @@ fun QuestsScreen(s: GameState, vm: GameViewModel) {
     var editDaily by remember { mutableStateOf<Daily?>(null) }
     var editHabit by remember { mutableStateOf<Habit?>(null) }
     var editTodo by remember { mutableStateOf<Todo?>(null) }
+    var weighing by remember { mutableStateOf(false) }
     val today = Engine.today()
 
     Column(Modifier.fillMaxSize().padding(horizontal = 18.dp).padding(top = 20.dp)) {
@@ -71,7 +72,11 @@ fun QuestsScreen(s: GameState, vm: GameViewModel) {
                 Spacer(Modifier.height(8.dp))
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
                     if (s.dailies.isEmpty()) item { Empty("No dailies yet. Tap + NEW to add a habit you want to do every day.") }
-                    items(due, key = { it.id }) { d -> DailyRow(d, d.doneDay == today, true, { vm.toggleDaily(d.id) }) { editDaily = d } }
+                    items(due, key = { it.id }) { d ->
+                        DailyRow(d, d.doneDay == today, true, {
+                            if (d.kind == "weigh_in" && d.doneDay != today) weighing = true else vm.toggleDaily(d.id)
+                        }) { editDaily = d }
+                    }
                     if (rest.isNotEmpty()) item { Label("NOT DUE TODAY", Modifier.padding(top = 8.dp)) }
                     items(rest, key = { it.id }) { d -> DailyRow(d, false, false, {}) { editDaily = d } }
                 }
@@ -139,6 +144,7 @@ fun QuestsScreen(s: GameState, vm: GameViewModel) {
         }
     }
 
+    if (weighing) WeighInDialog(s, onSave = { vm.logWeight(it); weighing = false }) { weighing = false }
     editDaily?.let { DailyEditor(it, onSave = { d -> vm.saveDaily(d); editDaily = null }, onDelete = { vm.deleteDaily(it.id); editDaily = null }) { editDaily = null } }
     editHabit?.let { HabitEditor(it, onSave = { h -> vm.saveHabit(h); editHabit = null }, onDelete = { vm.deleteHabit(it.id); editHabit = null }) { editHabit = null } }
     editTodo?.let { TodoEditor(it, onSave = { t -> vm.saveTodo(t); editTodo = null }, onDelete = { vm.deleteTodo(it.id); editTodo = null }) { editTodo = null } }

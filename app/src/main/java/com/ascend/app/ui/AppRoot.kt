@@ -35,10 +35,18 @@ fun AppRoot(vm: GameViewModel) {
     val toasts by vm.toasts.collectAsStateWithLifecycle()
     var tab by rememberSaveable { mutableStateOf(Tab.STATUS) }
     var settings by remember { mutableStateOf(false) }
+    var redoSetup by rememberSaveable { mutableStateOf(false) }
 
     Box(Modifier.fillMaxSize().background(C.Ink).background(C.Backdrop).systemBarsPadding().imePadding()) {
-        if (!s.onboarded) {
-            Onboarding { vm.start(it) }
+        if (!s.onboarded || !s.profileSet || redoSetup) {
+            SetupScreen(
+                existing = if (s.onboarded) s else null,
+                onCancel = if (s.onboarded && s.profileSet) ({ redoSetup = false }) else null,
+            ) { name, profile, startKg, evening ->
+                vm.finishSetup(name, profile, startKg, evening)
+                redoSetup = false
+                tab = Tab.STATUS
+            }
         } else {
             Column(Modifier.fillMaxSize()) {
                 Box(Modifier.weight(1f)) {
@@ -57,7 +65,7 @@ fun AppRoot(vm: GameViewModel) {
     }
 
     popups.firstOrNull()?.let { SystemPopup(it) { vm.dismissPopup() } }
-    if (settings) SettingsDialog(vm) { settings = false }
+    if (settings) SettingsDialog(vm, onRedoSetup = { settings = false; redoSetup = true }) { settings = false }
 }
 
 @Composable
@@ -107,34 +115,7 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawTabIcon(t: Tab,
 }
 
 @Composable
-private fun Onboarding(onStart: (String) -> Unit) {
-    var name by remember { mutableStateOf("") }
-    Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Hd("[ SYSTEM ]", 13.sp, C.Cyan, spacing = 0.3f)
-        Spacer(Modifier.height(16.dp))
-        SysWindow(Modifier.fillMaxWidth(), border = C.Cyan, cutSize = 14.dp, padding = PaddingValues(20.dp)) {
-            Hd("You have been chosen to Ascend.", 26.sp, align = TextAlign.Start)
-            Spacer(Modifier.height(10.dp))
-            Body(
-                "Every workout, every glass of water, every early night makes you stronger here. Miss your dailies and you take damage. Fall to zero and you lose a level.\n\nClimb from Rank E to Rank S.",
-                14.sp, C.Soft,
-            )
-            Spacer(Modifier.height(18.dp))
-            Field(name, { name = it.take(24) }, "Your name")
-            Spacer(Modifier.height(16.dp))
-            SysButton("ACCEPT", Modifier.fillMaxWidth()) { onStart(name.trim()) }
-            Spacer(Modifier.height(8.dp))
-            Body("We'll start you with a few sample quests. Edit or delete them any time.", 11.sp, C.Muted)
-        }
-    }
-}
-
-@Composable
-private fun SettingsDialog(vm: GameViewModel, onDismiss: () -> Unit) {
+private fun SettingsDialog(vm: GameViewModel, onRedoSetup: () -> Unit, onDismiss: () -> Unit) {
     val s by vm.state.collectAsStateWithLifecycle()
     val ctx = LocalContext.current
     var name by remember { mutableStateOf(s.player.name) }
@@ -144,6 +125,13 @@ private fun SettingsDialog(vm: GameViewModel, onDismiss: () -> Unit) {
     SysDialog("SETTINGS", onDismiss) {
         Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Field(name, { name = it.take(24) }, "Name")
+            Column {
+                Label("GOALS & ROUTINE")
+                Spacer(Modifier.height(6.dp))
+                Chip("Redo setup (keeps your progress)", false, Modifier.fillMaxWidth(), onClick = onRedoSetup)
+                Spacer(Modifier.height(4.dp))
+                Body("Mode: ${s.profile.mode.label} · ${s.profile.trainingDays.size} training days · weight goal: ${s.profile.goal.label.lowercase()}", 11.sp, C.Muted)
+            }
             Column {
                 Label("EVENING CHECK-IN REMINDER")
                 Spacer(Modifier.height(6.dp))

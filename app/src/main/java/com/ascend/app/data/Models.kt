@@ -62,6 +62,8 @@ data class Daily(
     val doneDay: Long = -1,
     val lastAwardXp: Int = 0,
     val lastAwardGold: Int = 0,
+    /** Special behaviour, e.g. "weigh_in" opens the weight dialog instead of checking off. */
+    val kind: String? = null,
 )
 
 @Serializable
@@ -145,6 +147,51 @@ data class Player(
 )
 
 @Serializable
+enum class Units { IMPERIAL, METRIC }
+
+@Serializable
+enum class WeightGoal(val label: String) {
+    LOSE("Lose weight"), MAINTAIN("Maintain"), GAIN("Gain weight"), MUSCLE("Build muscle"), NONE("No weight goal")
+}
+
+@Serializable
+enum class Focus(val label: String) {
+    STRENGTH("Strength"), CARDIO("Cardio"), FLEXIBILITY("Flexibility"), SLEEP("Sleep"),
+    HYDRATION("Hydration"), NUTRITION("Nutrition"), MIND("Mind"), LEARNING("Learning"),
+}
+
+@Serializable
+enum class Mode(val label: String, val desc: String, val damageMult: Double, val penaltyAt: Int, val penaltyDamage: Int) {
+    CASUAL("Casual", "Half damage. Penalty Quests only after 3 misses.", 0.5, 3, 8),
+    STANDARD("Standard", "The balance most people want.", 1.0, 2, 15),
+    HARDCORE("Hardcore", "1.5× damage. A single miss triggers a Penalty Quest.", 1.5, 1, 25),
+}
+
+@Serializable
+data class Profile(
+    val units: Units = Units.IMPERIAL,
+    val heightCm: Double? = null,
+    val age: Int? = null,
+    val startWeightKg: Double? = null,
+    val goal: WeightGoal = WeightGoal.NONE,
+    val targetWeightKg: Double? = null,
+    val targetDay: Long? = null,
+    val trainingDays: Set<Int> = setOf(1, 3, 5),
+    val sessionMinutes: Int = 45,
+    val focus: Set<Focus> = setOf(Focus.STRENGTH, Focus.SLEEP, Focus.HYDRATION),
+    val wake: Int = 7 * 60,
+    val bed: Int = 23 * 60,
+    val waterGlasses: Int = 8,
+    val breakHabits: List<String> = emptyList(),
+    val mode: Mode = Mode.STANDARD,
+    val weighInDay: Int = 7,
+    val goalReachedDay: Long? = null,
+)
+
+@Serializable
+data class WeighIn(val day: Long, val kg: Double)
+
+@Serializable
 data class GameState(
     val version: Int = 1,
     val player: Player = Player(),
@@ -161,4 +208,10 @@ data class GameState(
     val statProgress: Map<Stat, Int> = emptyMap(),
     val nextId: Long = 1,
     val onboarded: Boolean = false,
+    val profile: Profile = Profile(),
+    /** false for saves made before personal setup existed: they get the setup once, keeping progress */
+    val profileSet: Boolean = false,
+    val weighIns: List<WeighIn> = emptyList(),
+    /** epoch day of the Monday whose weekly training bonus was already paid */
+    val weeklyBonusWeek: Long = -1,
 )

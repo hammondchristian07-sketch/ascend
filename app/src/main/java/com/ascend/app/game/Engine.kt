@@ -39,7 +39,8 @@ object Engine {
     fun isLevelLocked(p: Player) = p.level >= levelCap(p)
 
     fun critChance(p: Player) = min(0.4, stat(p, Stat.SEN) * 0.015)
-    fun damageFor(p: Player, d: Difficulty) = max(1, d.damage - stat(p, Stat.VIT) / 4)
+    fun damageFor(s: GameState, d: Difficulty) =
+        max(1, ((d.damage - stat(s.player, Stat.VIT) / 4) * s.profile.mode.damageMult).roundToInt())
 
     fun isDue(d: Daily, day: Long) = dayOfWeek(day) in d.days
     fun dueToday(s: GameState, day: Long = today()) = s.dailies.filter { isDue(it, day) }
@@ -156,7 +157,7 @@ object Engine {
         for (d in missed) {
             if (shields > 0) shields-- else {
                 unshielded++
-                hurt += damageFor(s.player, d.difficulty)
+                hurt += damageFor(s, d.difficulty)
             }
         }
         s = s.copy(
@@ -175,16 +176,17 @@ object Engine {
         if (hurt > 0) s = damage(s, hurt)
 
         // Unfinished penalty quest
+        val mode = s.profile.mode
         val pq = s.penalty
         if (pq != null && pq.issuedDay < today) {
-            pendingEvents += SysEvent(Tone.DANGER, "WARNING", "Penalty Quest failed", "−$PENALTY_DAMAGE HP.")
-            s = damage(s.copy(penalty = null), PENALTY_DAMAGE)
+            pendingEvents += SysEvent(Tone.DANGER, "WARNING", "Penalty Quest failed", "−${mode.penaltyDamage} HP.")
+            s = damage(s.copy(penalty = null), mode.penaltyDamage)
         }
-        if (unshielded >= 2) {
+        if (unshielded >= mode.penaltyAt) {
             s = s.copy(penalty = PenaltyQuest(today, unshielded))
             pendingEvents += SysEvent(
                 Tone.DANGER, "WARNING", "PENALTY QUEST",
-                "$unshielded dailies left undone yesterday. −$hurt HP.\nClear a $PENALTY_MINUTES-minute workout and every daily before midnight, or take $PENALTY_DAMAGE more damage.",
+                "$unshielded ${if (unshielded == 1) "daily" else "dailies"} left undone yesterday. −$hurt HP.\nClear a $PENALTY_MINUTES-minute workout and every daily before midnight, or take ${mode.penaltyDamage} more damage.",
                 big = true,
             )
         }
@@ -271,7 +273,7 @@ object Engine {
     fun habitMinus(s0: GameState, id: Long): Result {
         pendingEvents.clear()
         val h = s0.habits.find { it.id == id } ?: return Result(s0)
-        val dmg = damageFor(s0.player, h.difficulty)
+        val dmg = damageFor(s0, h.difficulty)
         var s = s0.copy(habits = s0.habits.map { if (it.id == id) it.copy(minus = it.minus + 1) else it })
         s = damage(s, dmg)
         return Result(s, listOf(SysEvent(Tone.DANGER, "SLIP", "−$dmg HP", h.name)) + drain())
@@ -302,6 +304,24 @@ object Engine {
         s.trial?.let { s = s.copy(trial = it.copy(workouts = it.workouts + 1)) }
         s.penalty?.let { if (it.issuedDay == day && minutes >= PENALTY_MINUTES) s = s.copy(penalty = it.copy(workoutDone = true)) }
         events.add(0, SysEvent(Tone.INFO, "TRAINING LOGGED", "+$xp XP  +$gold G", "${type.label} · $minutes min${if (heal > 0) " · +$heal HP" else ""}"))
+        // Auto-clear the scheduled "Train" daily once today's minutes reach the session goal.
+        val todayMinutes = s.workouts.filter { it.day == day }.sumOf { it.minutes }
+        s.dailies.firstOrNull { it.kind == "train" && isDue(it, day) && it.doneDay != day }?.let { d ->
+            if (todayMinutes >= s.profile.sessionMinutes) {
+                val r = toggleDaily(s, d.id, day)
+                s = r.state
+                events += r.events
+            }
+        }
+        // Weekly training goal bonus
+        val monday = LocalDate.ofEpochDay(day).with(java.time.DayOfWeek.MONDAY).toEpochDay()
+        val goalCount = s.profile.trainingDays.size
+        val weekCount = s.workouts.filter { it.day >= monday }.map { it.day }.distinct().size
+        if (goalCount > 0 && weekCount >= goalCount && s.weeklyBonusWeek != monday) {
+            val (s3, bxp, bgold) = award(s, 50, Stat.VIT, Stat.STR, day)
+            s = s3.copy(weeklyBonusWeek = monday)
+            events += SysEvent(Tone.GOLD, "WEEKLY GOAL", "+$bxp XP  +$bgold G", "$goalCount training days this week. Well done.")
+        }
         s = checkPenaltyCleared(s, day)
         s = checkTrialComplete(s)
         return Result(s, events + drain())
@@ -349,20 +369,98 @@ object Engine {
     fun addTodo(s: GameState, t: Todo): GameState { val (id, n) = nextId(s); return n.copy(todos = n.todos + t.copy(id = id)) }
     fun addReward(s: GameState, r: Reward): GameState { val (id, n) = nextId(s); return n.copy(rewards = n.rewards + r.copy(id = id)) }
 
-    fun starter(name: String): GameState {
-        var s = GameState(player = Player(name = name.ifBlank { "Ascendant" }), onboarded = true, lastProcessedDay = today())
-        s = s.copy(player = s.player.copy(hp = maxHp(s.player)))
-        s = addDaily(s, Daily(0, "Drink 8 glasses of water", Difficulty.EASY, Stat.VIT, reminder = 9 * 60))
-        s = addDaily(s, Daily(0, "50 push-ups", Difficulty.NORMAL, Stat.STR))
-        s = addDaily(s, Daily(0, "Stretch 10 minutes", Difficulty.EASY, Stat.AGI))
-        s = addDaily(s, Daily(0, "Read 20 pages", Difficulty.NORMAL, Stat.INT, reminder = 21 * 60))
-        s = addHabit(s, Habit(0, "Choose water over soda", good = true, bad = true))
-        s = addHabit(s, Habit(0, "Take the stairs", good = true, bad = false))
-        s = addHabit(s, Habit(0, "Doomscrolling past midnight", good = false, bad = true, difficulty = Difficulty.NORMAL))
-        s = addTodo(s, Todo(0, "Plan this week's workouts", Difficulty.EASY))
-        s = addReward(s, Reward(0, "One episode of a show", 20))
-        s = addReward(s, Reward(0, "Cheat meal", 80))
-        s = addReward(s, Reward(0, "New game or book", 300))
+    // ---------- weight ----------
+
+    fun logWeight(s0: GameState, kg: Double, day: Long = today()): Result {
+        pendingEvents.clear()
+        val events = mutableListOf<SysEvent>()
+        var s = s0.copy(weighIns = (s0.weighIns.filter { it.day != day } + WeighIn(day, kg)).sortedBy { it.day }.takeLast(400))
+        val pf = s.profile
+        events += SysEvent(Tone.GOLD, "WEIGH-IN", Weight.fmt(pf, kg), "Logged for today")
+        s.dailies.firstOrNull { it.kind == "weigh_in" && isDue(it, day) && it.doneDay != day }?.let { d ->
+            val r = toggleDaily(s, d.id, day)
+            s = r.state
+            events += r.events
+        }
+        val t = pf.targetWeightKg
+        val reached = t != null && pf.goalReachedDay == null && when (pf.goal) {
+            WeightGoal.LOSE -> kg <= t
+            WeightGoal.GAIN, WeightGoal.MUSCLE -> kg >= t
+            else -> false
+        }
+        if (reached) {
+            s = s.copy(profile = pf.copy(goalReachedDay = day), player = s.player.copy(gold = s.player.gold + 200))
+            pendingEvents += SysEvent(
+                Tone.GOLD, "GOAL REACHED", Weight.fmt(pf, kg),
+                "You hit your target weight.\n+200 G. Set a new goal from Settings when you're ready.", big = true,
+            )
+        }
+        return Result(s, events + drain())
+    }
+
+    // ---------- first-launch setup ----------
+
+    private fun fmt12(m: Int): String {
+        val h = (m / 60) % 24
+        val mm = m % 60
+        val h12 = if (h % 12 == 0) 12 else h % 12
+        return if (mm == 0) "$h12 ${if (h < 12) "AM" else "PM"}" else "$h12:%02d ${if (h < 12) "AM" else "PM"}".format(mm)
+    }
+
+    private fun wrap(m: Int) = ((m % 1440) + 1440) % 1440
+
+    /** The quests the System builds from the setup answers. */
+    fun planFor(pf: Profile): Triple<List<Daily>, List<Habit>, List<Todo>> {
+        val d = mutableListOf<Daily>()
+        if (pf.trainingDays.isNotEmpty()) d += Daily(0, "Train ${pf.sessionMinutes} min", Difficulty.HARD, Stat.STR, pf.trainingDays, reminder = 18 * 60, kind = "train")
+        if (pf.waterGlasses > 0) d += Daily(0, "Drink ${pf.waterGlasses} glasses of water", Difficulty.EASY, Stat.VIT, reminder = wrap(pf.wake + 60))
+        if (Focus.SLEEP in pf.focus) d += Daily(0, "In bed by ${fmt12(pf.bed)}", Difficulty.NORMAL, Stat.VIT, reminder = wrap(pf.bed - 30))
+        if (Focus.STRENGTH in pf.focus) d += Daily(0, "50 push-ups", Difficulty.NORMAL, Stat.STR)
+        if (Focus.CARDIO in pf.focus) d += Daily(0, "20-minute walk or run", Difficulty.NORMAL, Stat.AGI)
+        if (Focus.FLEXIBILITY in pf.focus) d += Daily(0, "Stretch 10 minutes", Difficulty.EASY, Stat.AGI)
+        if (Focus.NUTRITION in pf.focus) d += Daily(0, "Eat vegetables with two meals", Difficulty.NORMAL, Stat.VIT)
+        if (Focus.MIND in pf.focus) d += Daily(0, "5 minutes of meditation or journaling", Difficulty.EASY, Stat.SEN)
+        if (Focus.LEARNING in pf.focus) d += Daily(0, "Read 20 pages", Difficulty.NORMAL, Stat.INT, reminder = wrap(pf.bed - 60))
+        if (pf.goal != WeightGoal.NONE) d += Daily(0, "Weigh-in", Difficulty.EASY, Stat.VIT, setOf(pf.weighInDay), reminder = wrap(pf.wake + 15), kind = "weigh_in")
+
+        val h = mutableListOf<Habit>()
+        pf.breakHabits.forEach { h += Habit(0, it, good = false, bad = true, difficulty = Difficulty.NORMAL, stat = Stat.SEN) }
+        if (Focus.HYDRATION in pf.focus) h += Habit(0, "Choose water over another drink", good = true, bad = false, stat = Stat.VIT)
+        if (Focus.CARDIO in pf.focus) h += Habit(0, "Take the stairs", good = true, bad = false, stat = Stat.AGI)
+
+        val t = mutableListOf<Todo>()
+        t += Todo(0, "Plan this week's workouts", Difficulty.EASY, Stat.INT)
+        if (pf.goal != WeightGoal.NONE) t += Todo(0, "Take a starting photo to compare later", Difficulty.EASY, Stat.SEN)
+        t += Todo(0, "Add a reward you really want in the Shop", Difficulty.EASY, Stat.INT)
+        return Triple(d, h, t)
+    }
+
+    /**
+     * Applies the setup answers. On first launch it builds a new game; when redone from Settings it keeps
+     * all progress and only adds quests that don't exist yet.
+     */
+    fun applySetup(existing: GameState?, name: String, pf: Profile, startKg: Double?): GameState {
+        val today = today()
+        var s = existing ?: GameState(lastProcessedDay = today)
+        val profile = pf.copy(startWeightKg = startKg ?: existing?.profile?.startWeightKg, goalReachedDay = null)
+        s = s.copy(onboarded = true, profileSet = true, profile = profile, player = s.player.copy(name = name.ifBlank { "Ascendant" }))
+        if (existing == null) s = s.copy(player = s.player.copy(hp = maxHp(s.player)))
+        val (ds, hs, ts) = planFor(profile)
+        val have = (s.dailies.map { it.name } + s.habits.map { it.name } + s.todos.filter { !it.done }.map { it.name }).map { it.lowercase() }.toSet()
+        ds.filter { it.name.lowercase() !in have && (it.kind == null || s.dailies.none { o -> o.kind == it.kind }) }.forEach { s = addDaily(s, it) }
+        // A redo updates the existing train / weigh-in quests to the new schedule.
+        s = s.copy(dailies = s.dailies.map { o ->
+            val n = ds.find { it.kind != null && it.kind == o.kind }
+            if (n != null) o.copy(name = n.name, days = n.days, reminder = n.reminder) else o
+        })
+        hs.filter { it.name.lowercase() !in have }.forEach { s = addHabit(s, it) }
+        ts.filter { it.name.lowercase() !in have }.forEach { s = addTodo(s, it) }
+        if (s.rewards.isEmpty()) {
+            s = addReward(s, Reward(0, "One episode of a show", 20))
+            s = addReward(s, Reward(0, "Cheat meal", 80))
+            s = addReward(s, Reward(0, "New game or book", 300))
+        }
+        if (startKg != null) s = s.copy(weighIns = (s.weighIns.filter { it.day != today } + WeighIn(today, startKg)).sortedBy { it.day })
         return s
     }
 }

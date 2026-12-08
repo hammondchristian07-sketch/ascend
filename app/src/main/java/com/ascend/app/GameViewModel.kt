@@ -48,9 +48,14 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     fun dismissPopup() { _popups.value = _popups.value.drop(1) }
     fun dismissToast(id: Long) { _toasts.value = _toasts.value.filter { it.first != id } }
 
-    fun start(name: String) {
-        set(Engine.starter(name), reschedule = true)
+    /** Finishes first-launch setup, or a redo from Settings (which keeps all progress). */
+    fun finishSetup(name: String, profile: Profile, startKg: Double?, evening: Int?) {
+        val cur = _state.value
+        val s = Engine.applySetup(if (cur.onboarded) cur else null, name, profile, startKg).copy(eveningReminder = evening)
+        set(s, reschedule = true)
     }
+
+    fun logWeight(kg: Double) = apply(Engine.logWeight(_state.value, kg))
 
     fun toggleDaily(id: Long) = apply(Engine.toggleDaily(_state.value, id))
     fun habitPlus(id: Long) = apply(Engine.habitPlus(_state.value, id))

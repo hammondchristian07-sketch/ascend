@@ -47,6 +47,8 @@ fun RecordsScreen(s: GameState) {
             Tile("${s.history.count { it.xp > 0 }}", "Days active", C.Gold, Modifier.weight(1f))
         }
 
+        WeightChart(s)
+
         SysWindow(Modifier.fillMaxWidth()) {
             Row(verticalAlignment = Alignment.Bottom) {
                 Hd("XP, last 14 days", 15.sp, spacing = 0.08f)

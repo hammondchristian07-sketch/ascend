@@ -40,6 +40,7 @@ fun StatusScreen(s: GameState, vm: GameViewModel, openSettings: () -> Unit) {
     val maxHp = Engine.maxHp(p)
     val need = Engine.xpToNext(p.level)
     val locked = Engine.isLevelLocked(p)
+    var weighing by remember { mutableStateOf(false) }
 
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 20.dp),
@@ -96,6 +97,8 @@ fun StatusScreen(s: GameState, vm: GameViewModel, openSettings: () -> Unit) {
             }
         }
 
+        GoalCard(s) { weighing = true }
+
         s.penalty?.let { pq ->
             val leftDailies = Engine.dueToday(s, today).count { it.doneDay != today }
             Row(
@@ -106,7 +109,7 @@ fun StatusScreen(s: GameState, vm: GameViewModel, openSettings: () -> Unit) {
                 Column(Modifier.weight(1f)) {
                     Body("Penalty Quest active", 13.sp, Color(0xFFFF8D99), weight = FontWeight.Bold)
                     Body(
-                        "Workout ${Engine.PENALTY_MINUTES}+ min: ${if (pq.workoutDone) "done" else "not yet"} · Dailies left: $leftDailies. Finish before midnight or take ${Engine.PENALTY_DAMAGE} damage.",
+                        "Workout ${Engine.PENALTY_MINUTES}+ min: ${if (pq.workoutDone) "done" else "not yet"} · Dailies left: $leftDailies. Finish before midnight or take ${s.profile.mode.penaltyDamage} damage.",
                         12.sp, C.Text,
                     )
                 }
@@ -150,6 +153,8 @@ fun StatusScreen(s: GameState, vm: GameViewModel, openSettings: () -> Unit) {
             Body("Stats also grow on their own as you clear quests tagged with them.", 11.sp, C.Muted)
         }
     }
+
+    if (weighing) WeighInDialog(s, onSave = { vm.logWeight(it); weighing = false }) { weighing = false }
 }
 
 @Composable
